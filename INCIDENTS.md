@@ -1,4 +1,3 @@
-
 ## Bug 1: Late-Night Leads Missing from the Daily Digest
 
 ### 1. Problem
@@ -290,6 +289,85 @@ This fix changes which lead records a user can access; it does not change the we
 
 ---
 
+## Bug 5: Notes Disappear After Database Migration
+
+### 1. Problem
+
+Previously saved notes were not appearing in the lead details after the database migration. The notes existed in the database, but their content was missing from the column used by the application.
+
+### 2. Investigation and Root Cause
+
+The original notes table stored note text in the `body` column.
+
+Migration `003_notes_content.sql` introduced a new `content` column and attempted to copy existing notes into it. However, the migration used an incorrect condition:
+
+```sql
+UPDATE notes SET content = body WHERE content IS NOT NULL;
+```
+
+Because the newly added `content` column was initially NULL for existing notes, the condition prevented those notes from being copied.
+
+The application retrieves note text from the `content` column, which caused previously saved notes to appear empty.
+
+### 3. Reproducing the Bug
+
+Created `test/notes-migration.test.js` to reproduce the issue.
+
+The test:
+- Creates a temporary database using the original migrations.
+- Inserts an existing note into the `body` column.
+- Applies migration `003_notes_content.sql`.
+- Verifies that the existing note's `content` is NULL.
+- Applies the corrective migration and verifies that the note content is restored.
+
+### 4. Fix Implemented
+
+Added a new migration:
+
+`server/migrations/005_backfill_notes_content.sql`
+
+The migration copies existing note text into `content` only when the content is missing:
+
+```sql
+UPDATE notes
+SET content = body
+WHERE content IS NULL AND body IS NOT NULL;
+```
+
+The original migration was not modified because it may already have been applied to an existing database.
+
+### 5. Regression Tests and Verification
+
+Executed:
+
+```powershell
+node --test test/notes-migration.test.js
+npm test
+```
+
+Results at the time of verification:
+
+- Bug 5 migration test: Passed
+- Total tests: 14
+- Passed: 14
+- Failed: 0
+
+### 6. Result
+
+Existing notes stored in the `body` column can now be copied into the `content` column by the corrective migration. The application can then retrieve and display those notes again.
+
+Newly created notes continue to work normally. No changes were made to the website's visual layout or design.
+
+The corrective migration must be applied to the database containing the existing notes for them to be restored.
+
+### 7. Git Commit
+
+- Commit: `62a073b`
+- Message: `Fix existing notes missing after migration`
+- GitHub repository: https://github.com/mangesh587/lead-desk
+
+---
+
 ## Overall Progress
 
 | Bug | Description | Status |
@@ -298,12 +376,7 @@ This fix changes which lead records a user can access; it does not change the we
 | 2 | Leads today counter resets | Fixed, tested, and pushed |
 | 3 | Leads list slow with hundreds of leads | Fixed, tested, and pushed |
 | 4 | Manager can see other teams' leads | Fixed, tested, and pushed |
-| 5 | Notes disappear after database migration | Investigation in progress |
+| 5 | Notes disappear after database migration | Fixed, tested, and pushed |
 | 6 | Duplicate thank-you messages and duplicate leads | Not started |
 
 **Documentation note:** Test totals above are the results recorded when each fix was verified. The full test suite should be run again after all six fixes are complete.
-"""
-
-output_path = "/mnt/data/INCIDENTS.md"
-pypandoc.convert_text(content, "md", format="md", outputfile=output_path, extra_args=["--standalone"])
-print(f"Created: {output_path}")
