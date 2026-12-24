@@ -53,7 +53,7 @@ The API used an N+1 query pattern. It first fetched the leads and then executed 
 ### 3. Fix Implemented
 Updated the `/api/leads` endpoint to retrieve lead details, owner names, and note counts using a single SQL query with `LEFT JOIN` operations and an aggregated notes subquery. Added database indexes on lead creation date, team/owner/date, and note lead ID to improve query performance.
 
-### 4. Before and After Results
+### 4.  Before and After Results
 - **Before:** Loading 250 leads required approximately 502 database queries.
 - **After:** Loading the same 250 leads required only 2 prepared queries in the test environment: one for authentication and one for the leads list.
 - **Before:** Additional database queries increased as the number of leads increased.
