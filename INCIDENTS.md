@@ -368,15 +368,89 @@ The corrective migration must be applied to the database containing the existing
 
 ---
 
-## Overall Progress
+## Bug 6: Duplicate Thank-You Messages and Duplicate Leads
 
-| Bug | Description | Status |
-|---|---|---|
-| 1 | Late-night leads missing from daily digest | Fixed, tested, and pushed |
-| 2 | Leads today counter resets | Fixed, tested, and pushed |
-| 3 | Leads list slow with hundreds of leads | Fixed, tested, and pushed |
-| 4 | Manager can see other teams' leads | Fixed, tested, and pushed |
-| 5 | Notes disappear after database migration | Fixed, tested, and pushed |
-| 6 | Duplicate thank-you messages and duplicate leads | Not started |
+### 1. Problem
 
-**Documentation note:** Test totals above are the results recorded when each fix was verified. The full test suite should be run again after all six fixes are complete.
+Submitting the same enquiry more than once could create duplicate lead records and send duplicate thank-you emails.
+
+### 2. Investigation and Root Cause
+
+The frontend generated a new `submission_id` after each successful submission. The backend originally checked only whether the `submission_id` had already been processed.
+
+As a result, submitting the same email address and message again with a new submission ID was treated as a new enquiry. This created another lead and triggered another thank-you email.
+
+### 3. Fix Implemented
+
+Added two database migrations:
+
+- `server/migrations/006_unique_submission_id.sql` creates a unique partial index for non-null submission IDs.
+- `server/migrations/007_duplicate_enquiry_content.sql` creates the `lead_enquiry_dedup` table and registers existing email/message combinations without deleting existing lead records.
+
+Updated the `POST /api/leads` endpoint in `server/app.js` to:
+
+1. Normalize the email address and message by trimming whitespace and converting them to lowercase.
+2. Check whether the submission ID has already been processed.
+3. Check whether the normalized email and message combination already exists.
+4. Use a database transaction (`BEGIN IMMEDIATE`) while checking and inserting the enquiry.
+5. Return the existing lead ID for a duplicate without sending another thank-you email.
+6. Allow a new enquiry when the email address or message differs.
+
+### 4. Regression Tests
+
+Added `test/duplicate-submissions.test.js` with four tests:
+
+1. The same email and same message with different submission IDs create only one lead and one thank-you email.
+2. The same email with a different message creates a new lead.
+3. Different email addresses with the same message create separate leads.
+4. Differences in capitalization and surrounding whitespace do not bypass duplicate detection.
+
+### 5. Verification
+
+Executed:
+
+```powershell
+node --test test/duplicate-submissions.test.js
+npm test
+npm run build
+```
+
+Results:
+
+- Duplicate-submission tests: 4 passed, 0 failed.
+- Complete test suite: 18 passed, 0 failed.
+- Production build: successful.
+
+### 6. Result
+
+An enquiry with the same normalized email address and message is treated as a duplicate, even if it has a new submission ID. The existing lead ID is returned and no additional thank-you email is sent.
+
+A different message from the same email address, or the same message from a different email address, is accepted as a new enquiry.
+
+Existing lead records are preserved. The migrations must be applied to the target database for the duplicate protection to take effect.
+
+### 7. Git Commit
+
+- Commit: `0293149`
+- Message: `Prevent duplicate enquiry submissions`
+- GitHub repository: https://github.com/mangesh587/lead-desk
+"""
+
+source = source.rstrip()
+# Replace the existing Bug 6 progress row and append the full incident.
+source = source.replace(
+    "| 6 | Duplicate thank-you messages and duplicate leads | Not started |",
+    "| 6 | Duplicate thank-you messages and duplicate leads | Fixed, tested, and pushed |"
+)
+# Replace the previous general note with a current verification note.
+old_note = "**Documentation note:** Test totals above are the results recorded when each fix was verified. The full test suite should be run again after all six fixes are complete."
+new_note = (
+    "**Documentation note:** Test totals in individual incident sections reflect the results recorded when those fixes were verified. "
+    "After all six fixes, the complete test suite passed with 18 tests and the production build completed successfully."
+)
+source = source.replace(old_note, new_note)
+complete = source + bug6
+
+out = Path("/mnt/data/INCIDENTS.md")
+pypandoc.convert_text(complete, "md", format="md", outputfile=str(out), extra_args=["--standalone"])
+print(f"Created {out} ({out.stat().st_size} bytes)")
