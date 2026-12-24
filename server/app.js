@@ -125,7 +125,7 @@ export function createApp({
 
     if (!name?.trim() || !email?.includes('@') || !message?.trim()) {
       return res.status(400).json({
-        error: 'Name, a valid email and a message are required',
+        error: 'These details already exist in our system.',
       });
     }
 
